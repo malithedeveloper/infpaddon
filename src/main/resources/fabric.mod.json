@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "infiniteportalsfixes",
+  "version": "${version}",
+  "name": "Infinite Portals Addon - Mali's Fixes",
+  "description": "Changes to Infinite Portals Port: portals open with a seeded flint and steel instead of a book.",
+  "authors": [
+    "malidev"
+  ],
+  "license": "MIT",
+  "icon": "assets/infiniteportalsfixes/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "com.malidev.infiniteportalsfixes.fabric.FabricEntry"
+    ]
+  },
+  "contact": {
+    "sources": "https://github.com/malithedeveloper/infpaddon",
+    "issues": "https://github.com/malithedeveloper/infpaddon/issues"
+  },
+  "depends": {
+    "fabricloader": ">=${fabricLoaderMin}",
+    "minecraft": "${minecraftRange}",
+    "java": ">=${java}",
+    "${fabricApiId}": "*",
+    "infiniteportals": ">=${portVersion}"
+  },
+  "mixins": [
+    "infiniteportalsfixes.mixins.json"
+  ]
+}

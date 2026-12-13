@@ -1,0 +1,178 @@
+// Builds one Forge target for Minecraft 1.7.10 to 1.13.2. Unimined is the one maintained tool that still sets these up.
+plugins {
+    id 'xyz.wagyourtail.unimined' version '1.4.1' apply false
+}
+
+apply plugin: 'java'
+apply plugin: 'xyz.wagyourtail.unimined'
+
+def mc = sc.current.version
+def prop = { String name -> sc.properties.get(name) }
+// The versions are written down once, in the main build's gradle.properties.
+def mainProperties = { def p = new Properties(); rootProject.file('../gradle.properties').withInputStream { p.load(it) }; p }()
+def modVersion = mainProperties.getProperty('mod_version')
+def portVersion = mainProperties.getProperty('port_version')
+// The port's legacy build leaves a "-dev" jar with readable names beside each release jar; the addon compiles and runs
+// against that one. -Pport_legacy=<folder> names another checkout's legacy folder.
+def portJar = rootProject.file("${findProperty('port_legacy') ?: '../../infiniteportals/legacy'}/versions/${mc}-forge/build/libs/infiniteportals-forge-${mc}-${portVersion}-dev.jar")
+// Minecraft 1.13 flattened the blocks and rebuilt commands and Forge's loading; its code is a package of its own.
+def flattened = sc.current.parsed >= '1.13'
+// The Unimined server run doubles as the self test when that is what was asked for.
+def selftest = gradle.startParameter.taskNames.any { it.endsWith('runSelftest') }
+def selftestDir = layout.buildDirectory.dir('selftest').get().asFile
+
+version = modVersion
+base { archivesName = "infiniteportalsfixes-forge-${mc}" }
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://maven.wagyourtail.xyz/releases' }
+    maven { url = 'https://repo.spongepowered.org/maven' }
+}
+
+unimined.minecraft {
+    version mc
+    mappings {
+        searge()
+        mcp('stable', prop('deps.mcp'))
+    }
+    minecraftForge { loader prop('deps.forge') }
+    // ./gradlew :<target>:runSelftest runs the dedicated server with the self test (see SelfTest), which stops it.
+    runs.config('server') {
+        workingDir(selftest ? selftestDir : layout.buildDirectory.dir('run/server').get().asFile)
+        if (selftest) jvmArgs('-Dinfiniteportalsfixes.selftest=true')
+        // A development game loads coremods only when told to; a jar names its own in the manifest (below).
+        if (!flattened) jvmArgs('-Dfml.coreMods.load=com.malidev.infiniteportalsfixes.legacy.Coremod')
+    }
+    runs.config('client') {
+        workingDir(layout.buildDirectory.dir('run/client').get().asFile)
+        if (!flattened) jvmArgs('-Dfml.coreMods.load=com.malidev.infiniteportalsfixes.legacy.Coremod')
+    }
+}
+
+dependencies {
+    if (portJar.file) {
+        compileOnly files(portJar)
+        runtimeOnly files(portJar)
+    }
+}
+
+def checkPort = tasks.register('checkPort') {
+    def jar = portJar
+    doLast {
+        if (!jar.file) throw new GradleException("Missing ${jar}. Build Infinite Portals Port first "
+            + "(./gradlew -p legacy build in its repository), or pass -Pport_legacy=<its legacy folder>.")
+    }
+}
+tasks.named('compileJava') { dependsOn checkPort }
+
+// Unimined's development game scans its whole class path for coremods, and the game jar of Forge 1.7.10 to 1.11.2 names
+// FML's tweaker in its manifest, so FML would start a second time and stop. The runs get a copy without that line, as
+// in the port's build.
+tasks.matching { it.name in ['runServer', 'runClient'] }.configureEach { run ->
+    doFirst {
+        def game = run.classpath.files.find { it.name.contains('-merged+') && it.name.endsWith('.jar') }
+        if (game == null) return
+        def manifest = new java.util.zip.ZipFile(game).withCloseable { it.getInputStream(it.getEntry('META-INF/MANIFEST.MF')).text }
+        if (!manifest.contains('TweakClass:')) return
+        def copy = layout.buildDirectory.file("run/${game.name}").get().asFile
+        if (!copy.file || copy.lastModified() < game.lastModified()) {
+            copy.parentFile.mkdirs()
+            new java.util.zip.ZipFile(game).withCloseable { from ->
+                new java.util.zip.ZipOutputStream(copy.newOutputStream()).withCloseable { to ->
+                    from.entries().each { entry ->
+                        def bytes = from.getInputStream(entry).bytes
+                        if (entry.name == 'META-INF/MANIFEST.MF') bytes = manifest.replace('TweakClass:', 'Tweak-Class:').getBytes('UTF-8')
+                        to.putNextEntry(new java.util.zip.ZipEntry(entry.name))
+                        to.write(bytes)
+                        to.closeEntry()
+                    }
+                }
+            }
+        }
+        run.classpath = run.classpath.filter { it != game } + files(copy)
+    }
+}
+
+tasks.register('runSelftest') {
+    dependsOn('runServer')
+    doLast {
+        def result = new File(selftestDir, 'selftest-result.txt')
+        if (!result.file || result.text.trim() != 'PASS') throw new GradleException('Self test failed: ' + (result.file ? result.text : 'no result'))
+    }
+}
+// The user accepted the Minecraft EULA for these test servers; the task writes it into the test folder only.
+tasks.matching { it.name == 'runServer' && selftest }.configureEach {
+    doFirst {
+        selftestDir.mkdirs()
+        new File(selftestDir, 'world').deleteDir()
+        new File(selftestDir, 'selftest-result.txt').delete()
+        new File(selftestDir, 'eula.txt').text = 'eula=true\n'
+        new File(selftestDir, 'server.properties').text = ['online-mode=false', 'level-seed=20w14infinite', 'spawn-protection=0',
+            'max-tick-time=-1', 'server-port=0', 'view-distance=3'].join('\n') + '\n'
+    }
+}
+
+sourceSets.main.java.exclude(flattened ? 'com/malidev/infiniteportalsfixes/legacy/**' : 'com/malidev/infiniteportalsfixes/flattened/**')
+// The loader-independent code: names and the test of which dimensions they may lead to.
+sourceSets.main.java.srcDir rootProject.file('../common/src/main/java')
+// The main build's texture, model and names, moved to the paths of these versions below.
+sourceSets.main.resources.srcDir rootProject.file('../src/main/resources')
+// Forge before 1.13 reads a mod's recipes and names from the folder its classes are in, which in the development game
+// is not the jar; the resources go beside the classes there.
+if (!flattened) sourceSets.main.output.resourcesDir = sourceSets.main.java.classesDirectory.get().asFile
+
+java { toolchain.languageVersion = JavaLanguageVersion.of(21) }
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 8
+    options.compilerArgs.add('-Xlint:-options')
+}
+
+// The crafting recipe as Forge 1.12.2 and Minecraft 1.13.2 read it; before 1.12 the mod adds it in code.
+def recipe = tasks.register('recipe') {
+    def output = layout.buildDirectory.dir('generated/recipe')
+    def folder = flattened ? 'data/infiniteportalsfixes/recipes' : 'assets/infiniteportalsfixes/recipes'
+    def text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson([type: 'minecraft:crafting_shapeless',
+        ingredients: ['minecraft:iron_ingot', 'minecraft:flint', 'minecraft:ender_pearl'].collect { [item: it] },
+        result: [item: 'infiniteportalsfixes:seeded_flint_and_steel']])) + '\n'
+    def wanted = sc.current.parsed >= '1.12'
+    inputs.property('recipe', [folder, text, wanted])
+    outputs.dir(output)
+    doLast {
+        output.get().asFile.deleteDir()
+        if (!wanted) return
+        def file = output.get().file("${folder}/seeded_flint_and_steel.json").asFile
+        file.parentFile.mkdirs()
+        file.text = text
+    }
+}
+
+processResources {
+    // From 1.13 on, Forge reads the main build's mods.toml and pack.mcmeta.
+    def values = [version: modVersion, portVersion: portVersion, mcversion: mc, fmlRange: "[${prop('deps.forge').split('\\.')[0]},)",
+        loaderVersion: prop('deps.forge'), mavenRange: "[${mc}]", packFormat: '"pack_format": 4']
+    inputs.properties(values)
+    inputs.property('flattened', flattened)
+    from(recipe)
+    exclude('fabric.mod.json', 'META-INF/neoforge.mods.toml', 'assets/*/items/**')
+    if (flattened) exclude('mcmod.info', '**/*.lang')
+    else exclude('META-INF/mods.toml', 'META-INF/coremods.json', 'coremods/**', 'pack.mcmeta', '**/en_us.json')
+    filesMatching(['mcmod.info', 'META-INF/mods.toml', 'pack.mcmeta']) { expand(values) }
+    // Before 1.13 the folder of item textures was named in the plural.
+    if (!flattened) {
+        eachFile { it.path = it.path.replace('textures/item/', 'textures/items/') }
+        filesMatching('assets/*/models/**/*.json') { filter { it.replace('infiniteportalsfixes:item/', 'infiniteportalsfixes:items/') } }
+    }
+    includeEmptyDirs = false
+    // Before 1.11 a language file is named with a capital country.
+    if (sc.current.parsed < '1.11') rename('en_us.lang', 'en_US.lang')
+}
+
+tasks.named('jar') {
+    // Only the first jar takes the license; the release jar is made from that one and inherits it.
+    from(rootProject.file('../LICENSE'))
+    // The coremod that turns off the port's books (see Coremod), in the same jar as the mod.
+    if (!flattened) manifest.attributes('FMLCorePlugin': 'com.malidev.infiniteportalsfixes.legacy.Coremod', 'FMLCorePluginContainsFMLMod': 'true')
+}

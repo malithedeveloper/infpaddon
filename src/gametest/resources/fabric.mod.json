@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "infiniteportalsfixes_gametest",
+  "version": "1",
+  "environment": "*",
+  "entrypoints": {
+    "fabric-client-gametest": [
+      "com.malidev.infiniteportalsfixes.gametest.AddonVisualTest"
+    ]
+  },
+  "depends": {
+    "infiniteportalsfixes": "*"
+  }
+}

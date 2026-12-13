@@ -1,0 +1,13 @@
+[
+  {
+    "modid": "infiniteportalsfixes",
+    "name": "Infinite Portals Addon - Mali's Fixes",
+    "description": "Changes to Infinite Portals Port: portals open with a seeded flint and steel instead of a book.",
+    "version": "${version}",
+    "mcversion": "${mcversion}",
+    "authorList": ["malidev"],
+    "url": "https://github.com/malithedeveloper/infpaddon",
+    "requiredMods": ["infiniteportals"],
+    "logoFile": "assets/infiniteportalsfixes/icon.png"
+  }
+]

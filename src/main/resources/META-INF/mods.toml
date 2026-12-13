@@ -1,0 +1,29 @@
+modLoader = "javafml"
+loaderVersion = "${fmlRange}"
+license = "MIT"
+issueTrackerURL = "https://github.com/malithedeveloper/infpaddon/issues"
+[[mods]]
+modId = "infiniteportalsfixes"
+version = "${version}"
+displayName = "Infinite Portals Addon - Mali's Fixes"
+logoFile = "assets/infiniteportalsfixes/icon.png"
+authors = "malidev"
+description = "Changes to Infinite Portals Port: portals open with a seeded flint and steel instead of a book."
+[[dependencies.infiniteportalsfixes]]
+modId = "forge"
+mandatory = true
+versionRange = "[${loaderVersion},)"
+ordering = "NONE"
+side = "BOTH"
+[[dependencies.infiniteportalsfixes]]
+modId = "minecraft"
+mandatory = true
+versionRange = "${mavenRange}"
+ordering = "NONE"
+side = "BOTH"
+[[dependencies.infiniteportalsfixes]]
+modId = "infiniteportals"
+mandatory = true
+versionRange = "[${portVersion},)"
+ordering = "AFTER"
+side = "BOTH"
